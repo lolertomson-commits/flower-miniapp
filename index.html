@@ -1,3 +1,117 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Я тебя люблю</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#080809;color:#ffe4f0}
+body{font-family:Georgia,"Times New Roman",serif}
+canvas{display:block;width:100%;height:100%}
+button{position:fixed;bottom:max(24px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);border:1px solid #663249;background:#180e14;color:#ffc6df;border-radius:30px;padding:10px 20px;font:14px system-ui,sans-serif;cursor:pointer;opacity:0;pointer-events:none;transition:opacity .5s}
+button.visible{opacity:1;pointer-events:auto}
+button:focus-visible{outline:2px solid #ff85ba;outline-offset:4px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+</style>
+</head>
+<body>
+<canvas id="scene" aria-label="Роза расцветает и превращается в признание в любви"></canvas>
+<p class="sr" id="announcement" aria-live="polite"></p>
+<button id="again" type="button">Повторить ♡</button>
+<script>
+(() => {
+  const canvas = document.getElementById('scene');
+  const ctx = canvas.getContext('2d');
+  const ink = document.createElement('canvas');
+  const pen = ink.getContext('2d');
+  const again = document.getElementById('again');
+  const announcement = document.getElementById('announcement');
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+  let w=0,h=0,dpr=1,s=1,cx=0,cy=0,started=0,burst=null,shown=false;
+  const clamp = x => Math.max(0,Math.min(1,x));
+  const smooth = x => { x=clamp(x); return x*x*(3-2*x); };
+  const rand = n => { const x=Math.sin(n*127.1+311.7)*43758.5453; return x-Math.floor(x); };
+  const layers = [
+    {n:3,r:.28,z:1.55}, {n:4,r:.43,z:1.42},
+    {n:5,r:.60,z:1.28}, {n:6,r:.79,z:1.12},
+    {n:7,r:1.00,z:.96}
+  ];
+  const glyphs = Array.from('я тебя люблю · ');
+  function resize(){
+    w=innerWidth; h=innerHeight; dpr=Math.min(devicePixelRatio||1,2);
+    for(const c of [canvas,ink]){c.width=Math.round(w*dpr);c.height=Math.round(h*dpr);}
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+    pen.setTransform(dpr,0,0,dpr,0,0);
+    s=Math.min(w/440,h/500,1.65);
+    cx=w/2; cy=h*.46;
+  }
+  // Sample curved petal surfaces and keep the nearest sample in each character cell.
+  function rose(bloom,turn){
+    const cells=new Map();
+    const spread=.13+.87*bloom;
+    layers.forEach((L,k)=>{
+      for(let i=0;i<L.n;i++){
+        for(let a=1;a<=45;a++){
+          const u=a/45;
+          for(let b=0;b<=36;b++){
+            const v=b/18-1;
+            const angle=2*Math.PI*i/L.n+k*2.39996+turn+.55*u;
+            const radius=L.r*u*(1-.30*v*v)*spread;
+            const width=L.r*.59*Math.pow(Math.sin(Math.PI*u*.73),.8)*v*spread;
+            const x=radius*Math.cos(angle)-width*Math.sin(angle);
+            const y=radius*Math.sin(angle)+width*Math.cos(angle);
+            const z=-.63+L.z*Math.sin(u*Math.PI*.53)
+              -.20*bloom*Math.pow(u,6)-.16*v*v*u
+              +.045*Math.sin(v*4+u*5+k);
+            const px=Math.round(x*34);
+            const py=Math.round((y*.78-z*.72)*27);
+            const depth=y*.62+z*.78;
+            const key=px+','+py;
+            const old=cells.get(key);
+            if(old && old.depth>depth) continue;
+            const light=clamp(.24+.40*u+.23*(1-v*v)+.12*Math.cos(angle+1.9)
+              -.22*Math.pow(Math.abs(v),5)+.12*Math.pow(u,12));
+            const seed=(px+70)*179+(py+70)*31;
+            cells.set(key,{x:px,y:py,depth,light,seed});
+          }
+        }
+      }
+    });
+    return [...cells.values()];
+  }
+  function color(light,alpha=1){
+    const r=255, g=Math.round(24+158*Math.pow(light,3)), b=Math.round(91+111*light);
+    return 'rgba('+r+','+g+','+b+','+alpha+')';
+  }
+  function stamp(p,x,y,alpha=1){
+    pen.fillStyle=color(p.light,alpha);
+    pen.fillText(glyphs[Math.floor(rand(p.seed)*glyphs.length)],x,y);
+  }
+  function clearInk(){pen.clearRect(0,0,w,h);}
+  function composite(){
+    ctx.save();
+    ctx.globalAlpha=.72;
+    ctx.filter='blur('+Math.max(1,2.1*s)+'px)';
+    ctx.drawImage(ink,0,0,w,h);
+    ctx.filter='none';ctx.globalAlpha=1;
+    ctx.drawImage(ink,0,0,w,h);
+    ctx.restore();
+  }
+  const dx=7,dy=10;
+  function drawCells(points){
+    pen.font=(9*s)+'px monospace';pen.textAlign='center';pen.textBaseline='middle';
+    for(const p of points) stamp(p,cx+p.x*dx*s,cy+p.y*dy*s);
+  }
+  function makeBurst(){
+    return rose(1,0).map(p=>{
+      const a=rand(p.seed+13)*Math.PI*2;
+      const speed=.45+rand(p.seed+29)*1.5;
+      return {...p,vx:Math.cos(a)*speed,vy:Math.sin(a)*speed,
+        delay:rand(p.seed+41)*.20,spin:rand(p.seed+7)*6.28};
+    });
+  }
+  function drawBurst(t){
     pen.font=(9*s)+'px monospace';pen.textAlign='center';pen.textBaseline='middle';
     for(const p of burst){
       const q=clamp((t-p.delay)/.80);
