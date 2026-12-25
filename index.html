@@ -27,7 +27,6 @@
 
     const WORD = "для•тебя•";
 
-    // Строка 4 со скриншота №9
     const LAYERS = [
       [3, 0.30],
       [4, 0.42],
@@ -66,35 +65,26 @@
       return [v[0] / len, v[1] / len, v[2] / len];
     }
 
-    // Поворот around Y (азимут лепестка)
     function rotateY(phi, x, y, z) {
       const cp = Math.cos(phi);
       const sp = Math.sin(phi);
       return [x * cp - z * sp, y, x * sp + z * cp];
     }
 
-    // Точная 3D-геометрия лепестка розы
     function petalPoint(layer, i, u, v, bloom) {
       const [k, length] = LAYERS[layer];
-      // Спиральное смещение каждого яруса (золотой угол), чтобы лепестки ложились внахлёст
       const phi = (2 * Math.PI * i) / k + layer * 2.39996;
 
-      // Угол раскрытия: внутренние слои (0,1) почти вертикальные, внешние (4,5) раскрываются шире
       const openAngle = (0.15 + layer * 0.21) * (0.2 + 0.95 * bloom);
-      // Загиб кончика лепестка наружу
       const curl = (0.35 + layer * 0.14) * u * u * (0.3 + 0.8 * bloom);
       const a = openAngle + curl;
 
-      // Ширина лепестка по формуле со скриншота №7: length * sin(pi * u) ** 0.75
       const halfWidth = length * Math.pow(Math.sin(Math.PI * u), 0.75) * 0.78;
 
-      // Базовый радиус яруса + длина вдоль лепестка
       const baseR = 0.03 + layer * 0.038;
       const r = baseR + u * length * Math.sin(a);
-      // Высота: внешние лепестки чуть ниже внутренних (y вверх)
       const y = (0.32 - layer * 0.045) + u * length * Math.cos(a) * 0.85;
 
-      // Чашеобразный изгиб лепестка: края (v = +-1) загнуты вперёд, середина (v = 0) утоплена
       const cup = 0.14 * length * (v * v) * Math.sin(Math.PI * u);
       const localX = r - cup;
       const localZ = v * halfWidth;
@@ -119,33 +109,29 @@
       return { p, n };
     }
 
-    // Освещение как на скриншотах: глубокая тень внутри чаши и яркое свечение по верхним краям
-    function shade(normal, u, v, layer, light = [-0.45, 0.70, 0.55]) {
+    // Усиленный свет + яркая неоновая окантовка по краям лепестков
+    function shade(normal, u, v, light = [-0.45, 0.70, 0.55]) {
       const l = normalize(light);
       const diffuse = Math.max(0.0, dot(normal, l));
-      const rim = Math.pow(1 - Math.abs(normal[1]), 2) * 0.35;
+      const rim = Math.pow(1 - Math.abs(normal[1]), 2) * 0.45;
 
-      // Тёмное основание у каждого лепестка (создаёт чёткую границу между ярусами!)
-      const depthShadow = Math.pow(u, 1.35);
-      // Яркая неоновая кромка по верхнему и боковым краям лепестка
-      const edgeHighlight = Math.pow(u, 3.5) * 0.45 + Math.pow(Math.abs(v), 4) * 0.3;
+      // Чёткое тёмное основание у каждого яруса, но яркая основная площадь лепестка
+      const depthShadow = Math.pow(u, 0.85);
+      const edgeHighlight = Math.pow(u, 2.4) * 0.65 + Math.pow(Math.abs(v), 3.0) * 0.48;
 
-      const raw = (0.15 + diffuse * 0.65 + rim) * depthShadow + edgeHighlight;
-      return Math.min(1, Math.max(0.04, raw));
+      const raw = (0.28 + diffuse * 0.85 + rim) * depthShadow + edgeHighlight;
+      return Math.min(1, Math.max(0.05, raw));
     }
 
-    // Камера смотрит почти сверху вниз (наклон ~28 градусов от вертикали), как на видео
     function project(p, yaw) {
-      const tiltCam = 0.52; // ~30 градусов от вида строго сверху
+      const tiltCam = 0.52;
       const cy = Math.cos(yaw), sy = Math.sin(yaw);
       const ct = Math.cos(tiltCam), st = Math.sin(tiltCam);
 
-      // Вращение розы вокруг вертикальной оси Y
       const x1 = p[0] * cy - p[2] * sy;
       const z1 = p[0] * sy + p[2] * cy;
       const y1 = p[1];
 
-      // Наклон камеры: сверху вниз (y1 становится глубиной, z1 становится вертикалью экрана)
       const screenY3d = z1 * ct - y1 * st;
       const camDepth = 2.35 - (y1 * ct + z1 * st);
 
@@ -156,11 +142,11 @@
       return [sx, sy2, camDepth];
     }
 
+    // Насыщенный неоново-розовый с выходом в ярко-розовый/белый на бликах
     function pink(s, alpha = 1) {
-      // Глубокий малиново-бордовый в тенях и ярко-розовый/белый на краях
-      const r = Math.round(55 + 200 * Math.pow(s, 0.8));
-      const g = Math.round(4 + 175 * Math.pow(s, 2.3));
-      const b = Math.round(30 + 185 * Math.pow(s, 1.05));
+      const r = Math.round(90 + 165 * Math.pow(s, 0.6));
+      const g = Math.round(10 + 215 * Math.pow(s, 1.85));
+      const b = Math.round(55 + 200 * Math.pow(s, 0.8));
       return `rgba(${r}, ${g}, ${b}, ${alpha})`;
     }
 
@@ -181,7 +167,6 @@
 
       LAYERS.forEach(([k], layer) => {
         for (let i = 0; i < k; i++) {
-          // Сетка 28x24 чтобы ни один пиксель внутри лепестка не просвечивал
           for (let ui = 0; ui < 28; ui++) {
             for (let vi = 0; vi < 24; vi++) {
               const u = (ui + 0.5) / 28;
@@ -193,7 +178,7 @@
                 if (depth < zbuf[y][x]) {
                   zbuf[y][x] = depth;
                   const ch = WORD[(x + y * 3) % WORD.length];
-                  const s = shade(n, u, v, layer);
+                  const s = shade(n, u, v);
                   charBuf[y][x] = { ch, s };
 
                   if (dissolving && Math.random() < 0.04) {
@@ -248,9 +233,15 @@
       ctx.fillStyle = "#000";
       ctx.fillRect(0, 0, canvas.width, canvas.height);
 
+      // Двойной проход свечения (широкий ореол + яркий контур)
       ctx.save();
-      ctx.filter = "blur(5px)";
-      ctx.globalAlpha = 0.55;
+      ctx.globalCompositeOperation = "lighter";
+      ctx.filter = "blur(10px)";
+      ctx.globalAlpha = 0.75;
+      ctx.drawImage(glowCanvas, 0, 0);
+
+      ctx.filter = "blur(3px)";
+      ctx.globalAlpha = 0.85;
       ctx.drawImage(glowCanvas, 0, 0);
       ctx.restore();
 
@@ -263,5 +254,3 @@
   </script>
 </body>
 </html>
-
-
