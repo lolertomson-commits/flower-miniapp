@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>bloom.py — 3D Text Rose</title>
+  <title>bloom.py — 3D Rose</title>
   <style>
     html, body {
       margin: 0;
@@ -26,6 +26,7 @@
     const ctx = canvas.getContext("2d");
 
     const WORD = "для•тебя•";
+    // Слои со скриншота №9: (кол-во лепестков, длина)
     const LAYERS = [
       [3, 0.30],
       [4, 0.42],
@@ -35,15 +36,14 @@
       [7, 0.94]
     ];
 
-    const COLS = 84;
-    const ROWS = 46;
-    const CELL_W = 9;
-    const CELL_H = 14;
+    const COLS = 96;
+    const ROWS = 54;
+    const CELL_W = 8;
+    const CELL_H = 12;
 
     canvas.width = COLS * CELL_W;
     canvas.height = ROWS * CELL_H;
 
-    // Offscreen canvas для эффекта свечения (screen.glow)
     const glowCanvas = document.createElement("canvas");
     glowCanvas.width = canvas.width;
     glowCanvas.height = canvas.height;
@@ -53,7 +53,7 @@
 
     function ease(x) {
       x = Math.max(0, Math.min(1, x));
-      return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+      return 1 - Math.pow(1 - x, 3);
     }
 
     function dot(a, b) {
@@ -65,40 +65,57 @@
       return [v[0] / len, v[1] / len, v[2] / len];
     }
 
-    function curl(layer, bloom) {
-      return (0.28 + layer * 0.08) * (1.25 - 0.65 * bloom);
+    // Поворот локальных координат лепестка в 3D-пространство
+    function rotate(phi, along, across, lift) {
+      const cp = Math.cos(phi);
+      const sp = Math.sin(phi);
+      return [
+        along * cp - across * sp,
+        lift,
+        along * sp + across * cp
+      ];
     }
 
-    // Построение точки на 3D-лепестке (строки 6–12 со скриншотов)
+    function curl(layer, bloom) {
+      return (0.45 + layer * 0.14) * (1.2 - 0.55 * bloom);
+    }
+
+    // Точная форма чашеобразного лепестка с загнутыми краями
     function petalPoint(layer, i, u, v, bloom) {
       const [k, length] = LAYERS[layer];
-      const phi = (2 * Math.PI * i) / k + layer * 0.35;
-      const tilt = (0.22 + layer * 0.19) * (0.35 + 0.85 * bloom);
+      // Смещение каждого слоя по спирали, чтобы лепестки перекрывали зазоры
+      const phi = (2 * Math.PI * i) / k + layer * 0.62;
+
+      // Внутренние лепестки стоят вертикальнее, внешние сильнее раскрываются
+      const baseTilt = 0.14 + layer * 0.16;
+      const tilt = baseTilt * (0.28 + 0.95 * bloom);
       const a = tilt + curl(layer, bloom) * u * u;
-      const width = length * Math.pow(Math.sin(Math.PI * u), 0.75) * 0.65;
 
-      const r = u * length * Math.cos(a);
-      const y = -u * length * Math.sin(a) + 0.25;
-      const cup = -0.14 * (1 - v * v) * Math.sin(Math.PI * u);
+      // Ширина лепестка по формуле со скриншота №7
+      const width = length * Math.pow(Math.sin(Math.PI * u), 0.75) * 0.88;
 
-      const lx = r + cup;
-      const lz = v * width;
+      // Радиальный вылет и высота лепестка
+      const rBase = 0.06 + layer * 0.032;
+      const along = rBase + u * length * Math.sin(a);
+      const lift = -0.34 + u * length * Math.cos(a) - layer * 0.025;
 
-      const x = lx * Math.cos(phi) - lz * Math.sin(phi);
-      const z = lx * Math.sin(phi) + lz * Math.cos(phi);
-      return [x, y, z];
+      // Чашеобразный изгиб по ширине лепестка (v от -1 до 1), создающий объём и тени
+      const cup = 0.16 * length * (v * v) * Math.sin(Math.PI * u);
+      const tipCurl = 0.09 * length * Math.pow(u, 3) * (1 - v * v);
+
+      return rotate(phi, along - cup + tipCurl, v * width, lift);
     }
 
-    // Вычисление нормали для освещения
     function petal(layer, i, u, v, bloom) {
-      const eps = 0.015;
+      const eps = 0.02;
       const p = petalPoint(layer, i, u, v, bloom);
-      const pu = petalPoint(layer, i, Math.min(1, u + eps), v, bloom);
-      const pv = petalPoint(layer, i, u, Math.min(1, v + eps), bloom);
+      const pu = petalPoint(layer, i, Math.min(0.99, u + eps), v, bloom);
+      const pv = petalPoint(layer, i, u, Math.min(0.99, v + eps), bloom);
 
       const du = [pu[0] - p[0], pu[1] - p[1], pu[2] - p[2]];
       const dv = [pv[0] - p[0], pv[1] - p[1], pv[2] - p[2]];
 
+      // Векторное произведение для нормали поверхности
       const n = normalize([
         du[1] * dv[2] - du[2] * dv[1],
         du[2] * dv[0] - du[0] * dv[2],
@@ -107,36 +124,41 @@
       return { p, n };
     }
 
-    // Расчёт света (строки 14–16 со скриншотов)
-    function shade(normal, light = [-0.45, -0.70, 0.55]) {
+    // Освещение + подсветка краёв лепестков (rim light)
+    function shade(normal, u, v, light = [-0.45, -0.70, 0.55]) {
       const l = normalize(light);
       const diffuse = Math.max(0.0, dot(normal, l));
       const rim = Math.pow(1 - Math.abs(normal[1]), 2) * 0.35;
-      return Math.min(1, 0.22 + diffuse * 0.78 + rim);
+      // Яркая окантовка по краю каждого лепестка, чтобы они не сливались
+      const edge = Math.pow(Math.abs(v), 3) * 0.38 + Math.pow(u, 4) * 0.25;
+      // Затемнение у основания лепестка для глубины бутона
+      const ao = 0.25 + 0.75 * Math.pow(u, 0.65);
+      return Math.min(1, (0.12 + diffuse * 0.72 + rim + edge) * ao);
     }
 
-    // 3D-проекция в сетку символов (строка 26)
+    // Вид сверху под углом 3/4, как на видео
     function project(p, yaw) {
-      const pitch = 0.62;
+      const pitch = 0.88; // наклон камеры ~50 градусов
       const cy = Math.cos(yaw), sy = Math.sin(yaw);
       const cp = Math.cos(pitch), sp = Math.sin(pitch);
 
       const x1 = p[0] * cy - p[2] * sy;
       const z1 = p[0] * sy + p[2] * cy;
 
-      const y2 = p[1] * cp - z1 * sp;
-      const z2 = p[1] * sp + z1 * cp + 2.35;
+      const y2 = -p[1] * cp + z1 * sp;
+      const z2 = p[1] * sp + z1 * cp + 2.05;
 
-      const fov = 56;
+      const fov = 74;
       const sx = Math.round(COLS / 2 + (x1 * fov) / z2);
-      const sy2 = Math.round(ROWS / 2 + (y2 * fov * 0.62) / z2);
+      const sy2 = Math.round(ROWS / 2 + (y2 * fov * 0.66) / z2);
       return [sx, sy2, z2];
     }
 
     function pinkColor(s, alpha = 1) {
-      const r = Math.round(135 + 120 * s);
-      const g = Math.round(15 + 95 * Math.pow(s, 2.2));
-      const b = Math.round(75 + 125 * s);
+      // От тёмно-бордового в глубине до ярко-розового/белого на бликах
+      const r = Math.round(70 + 185 * Math.pow(s, 0.85));
+      const g = Math.round(5 + 145 * Math.pow(s, 2.3));
+      const b = Math.round(35 + 165 * Math.pow(s, 1.1));
       return `rgba(${r}, ${g}, ${b}, ${alpha})`;
     }
 
@@ -148,20 +170,20 @@
       lastTime = now;
       const t = (now - startTime) / 1000;
 
-      // Цикл 9 секунд: распускание -> вращение -> рассыпание на частицы
-      const cycle = t % 9.5;
-      const bloom = ease((cycle - 0.5) / 3.8);
-      const dissolving = cycle > 6.2;
+      const cycle = t % 10.0;
+      const bloom = ease((cycle - 0.4) / 4.0);
+      const dissolving = cycle > 6.5;
 
       const zbuf = Array.from({ length: ROWS }, () => Array(COLS).fill(Infinity));
       const charBuf = Array.from({ length: ROWS }, () => Array(COLS).fill(null));
 
       LAYERS.forEach(([k], layer) => {
         for (let i = 0; i < k; i++) {
-          for (let ui = 0; ui < 18; ui++) {
-            for (let vi = 0; vi < 15; vi++) {
-              const u = (ui + 0.5) / 18;
-              const v = (vi / 14) * 2 - 1;
+          // Плотная сетка (26x22) для чётких контуров лепестков
+          for (let ui = 0; ui < 26; ui++) {
+            for (let vi = 0; vi < 22; vi++) {
+              const u = (ui + 0.5) / 26;
+              const v = (vi / 21) * 2 - 1;
               const { p, n } = petal(layer, i, u, v, bloom);
               const [x, y, depth] = project(p, t * 0.45);
 
@@ -169,15 +191,14 @@
                 if (depth < zbuf[y][x]) {
                   zbuf[y][x] = depth;
                   const ch = WORD[(x + y * 3) % WORD.length];
-                  const s = shade(n);
+                  const s = shade(n, u, v);
                   charBuf[y][x] = { ch, s };
 
-                  // Порождение улетающих частиц в конце цикла (строки 36–38)
-                  if (dissolving && Math.random() < 0.045) {
+                  if (dissolving && Math.random() < 0.035) {
                     particles.push({
                       x: x * CELL_W,
                       y: y * CELL_H,
-                      vx: 15 + Math.random() * 45,
+                      vx: 15 + Math.random() * 50,
                       phase: Math.random() * Math.PI * 2,
                       ch,
                       s,
@@ -191,10 +212,10 @@
         }
       });
 
-      const fadeOut = dissolving ? Math.max(0, 1 - (cycle - 6.2) / 1.8) : 1;
+      const fadeOut = dissolving ? Math.max(0, 1 - (cycle - 6.5) / 1.7) : 1;
 
       gctx.clearRect(0, 0, glowCanvas.width, glowCanvas.height);
-      gctx.font = "bold 12px monospace";
+      gctx.font = "bold 11px monospace";
       gctx.textBaseline = "top";
 
       if (fadeOut > 0.01) {
@@ -208,7 +229,6 @@
         }
       }
 
-      // Обновление и отрисовка частиц (строки 36–38 со скриншота 1)
       for (let i = particles.length - 1; i >= 0; i--) {
         const p = particles[i];
         p.vx += 60 * dt;
@@ -223,13 +243,12 @@
         gctx.fillText(p.ch, p.x, p.y);
       }
 
-      // Отрисовка на основной экран + свечение (screen.glow)
       ctx.fillStyle = "#000";
       ctx.fillRect(0, 0, canvas.width, canvas.height);
 
       ctx.save();
       ctx.filter = "blur(5px)";
-      ctx.globalAlpha = 0.55;
+      ctx.globalAlpha = 0.6;
       ctx.drawImage(glowCanvas, 0, 0);
       ctx.restore();
 
@@ -242,3 +261,4 @@
   </script>
 </body>
 </html>
+
