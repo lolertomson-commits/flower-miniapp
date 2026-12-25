@@ -30,7 +30,6 @@
     const WORD = "для•тебя•";
     const SUBTITLE = "для тебя ✨";
 
-    // Ярусы бутона: [кол-во лепестков, длина, отступ от центра]
     const LAYERS = [
       [3, 0.27, 0.03],
       [4, 0.40, 0.07],
@@ -78,26 +77,21 @@
       return [x * cp - z * sp, y, x * sp + z * cp];
     }
 
-    // Выразительный 3D-лепесток с чёткими зазорами между лепестками
     function petalPoint(layer, i, u, v, bloom) {
       const [k, length, baseR] = LAYERS[layer];
-      // Спиральный поворот каждого яруса + закручивание самого лепестка
       const twist = v * 0.36 * (1 - 0.3 * bloom);
       const phi = (2 * Math.PI * i) / k + layer * 2.39996 + twist;
 
-      // Внутренние лепестки стоят плотнее, внешние красиво раскрываются
       const openAngle = (0.16 + layer * 0.21) * (0.18 + 0.96 * bloom);
       const curl = (0.52 + layer * 0.16) * Math.pow(u, 2.1) * (0.25 + 0.85 * bloom);
       const a = openAngle + curl;
 
-      // Каплевидно-округлый профиль лепестка (узкий у корня -> видны чёрные вырезы между лепестками!)
       const profile = Math.pow(u, 0.72) * Math.pow(1 - Math.pow(u, 2.4), 0.52);
       const halfWidth = length * profile * 0.68;
 
       const r = baseR + u * length * Math.sin(a);
       const y = (0.38 - layer * 0.055) + u * length * Math.cos(a) * 0.92;
 
-      // Глубокая чашеобразная форма лепестка
       const cup = 0.22 * length * (v * v) * Math.sin(Math.PI * u);
       const localX = r - cup;
       const localZ = v * halfWidth;
@@ -122,15 +116,12 @@
       return { p, n };
     }
 
-    // Контрастный шейдинг без пересвета в белый
     function shade(normal, u, v, light = [-0.35, 0.75, 0.45]) {
       const l = normalize(light);
       const diffuse = Math.max(0.0, dot(normal, l));
       const rim = Math.pow(1 - Math.abs(normal[1]), 2.2) * 0.35;
 
-      // Глубокая тень у корня каждого лепестка
       const rootAO = Math.pow(u, 1.75);
-      // Аккуратная яркая кромка по верхнему и боковым краям
       const topRim = Math.pow(u, 4.5) * 0.48;
       const sideRim = Math.pow(Math.abs(v), 4.2) * 0.32;
 
@@ -157,7 +148,6 @@
       return [sx, sy2, camDepth];
     }
 
-    // Сочный малиново-розовый цвет, как на скринах из TikTok
     function pinkColor(s, alpha = 1) {
       const r = Math.round(50 + 205 * Math.pow(s, 0.8));
       const g = Math.round(2 + 125 * Math.pow(s, 2.6));
@@ -193,7 +183,6 @@
                 if (depth < zbuf[y][x]) {
                   zbuf[y][x] = depth;
                   const s = shade(n, u, v);
-                  // Глубокие тени оставляем чёрными — именно они рисуют контуры лепестков
                   if (s < 0.11) {
                     charBuf[y][x] = null;
                     continue;
@@ -224,7 +213,6 @@
       ctx.fillStyle = "#000";
       ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-      // Мягкий малиновый ореол под розой
       const bgGlow = ctx.createRadialGradient(
         canvas.width / 2, canvas.height * 0.46, 8,
         canvas.width / 2, canvas.height * 0.46, canvas.width * 0.36
@@ -234,7 +222,6 @@
       ctx.fillStyle = bgGlow;
       ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-      // Искорки вокруг
       sparkles.forEach((sp) => {
         sp.y += sp.speedY * dt;
         sp.x += Math.sin(t * 1.5 + sp.phase) * 8 * dt;
@@ -249,7 +236,6 @@
         ctx.fill();
       });
 
-      // Отрисовка текста лепестков с неоновым свечением
       ctx.save();
       ctx.font = "bold 11px monospace";
       ctx.textBaseline = "top";
@@ -271,7 +257,6 @@
         }
       }
 
-      // Улетающие частицы-символы
       for (let i = particles.length - 1; i >= 0; i--) {
         const p = particles[i];
         p.vx += 52 * dt;
@@ -290,7 +275,6 @@
       }
       ctx.restore();
 
-      // Подпись внизу
       const textAlpha = Math.max(0, Math.min(1, (cycle - 2.6) / 1.4)) * fadeOut;
       if (textAlpha > 0.01 && SUBTITLE) {
         ctx.save();
@@ -299,3 +283,14 @@
         ctx.shadowColor = "rgba(255, 55, 145, 0.95)";
         ctx.shadowBlur = 14;
         ctx.fillStyle = `rgba(255, 205, 230, ${textAlpha})`;
+        ctx.fillText(SUBTITLE, canvas.width / 2, canvas.height - 38);
+        ctx.restore();
+      }
+
+      requestAnimationFrame(render);
+    }
+
+    requestAnimationFrame(render);
+  </script>
+</body>
+</html>
